@@ -1,0 +1,11 @@
+:root {
+  color: #1d1a16;
+  background: #f4efe6;
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; }
+
+#app { min-height: 100vh; }
