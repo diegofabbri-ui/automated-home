@@ -22,8 +22,19 @@ export function visibleSpaces(state: ApartmentState): VisibleSpace[] {
     if (rootA !== rootB) parent.set(rootB, rootA);
   };
 
+  const wallsByPair = new Map<string, typeof state.walls>();
   for (const wall of state.walls) {
-    if (wall.state === "ritirata") union(wall.roomA, wall.roomB);
+    const key = wall.roomA < wall.roomB ? `${wall.roomA}|${wall.roomB}` : `${wall.roomB}|${wall.roomA}`;
+    const list = wallsByPair.get(key) ?? [];
+    list.push(wall);
+    wallsByPair.set(key, list);
+  }
+
+  for (const walls of wallsByPair.values()) {
+    const first = walls[0];
+    if (first && walls.every((wall) => wall.state === "ritirata")) {
+      union(first.roomA, first.roomB);
+    }
   }
 
   const groups = new Map<string, string[]>();

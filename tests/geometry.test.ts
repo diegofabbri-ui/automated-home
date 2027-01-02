@@ -3,6 +3,7 @@ import { createSampleApartment } from "../src/model/apartment";
 import type { ApartmentState } from "../src/model/types";
 import { setWallState } from "../src/rules/commands";
 import { moveWall, roomAreaM2 } from "../src/rules/geometry";
+import { visibleSpaces } from "../src/rules/rooms";
 
 function cellRoom(state: ApartmentState, x: number, y: number): string {
   return state.cells[y * 20 + x] ?? "";
@@ -137,6 +138,43 @@ describe("moveWall", () => {
     expect(retracted.ok).toBe(true);
     if (!retracted.ok) return;
     expect(uncoveredEdgesExceptPair(retracted.state, "studio", "camera")).toEqual([]);
+  });
+
+  it("restores nine walls and separate Soggiorno and Camera labels after retracting the generated segment and moving studio back", () => {
+    const moved = moveWall(createSampleApartment(), "w-soggiorno-studio", 1);
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    const generated = moved.state.walls.find((wall) => wall.id === "w-soggiorno-camera-h-4-12");
+    expect(generated).toBeDefined();
+    if (!generated) return;
+    const retracted = setWallState(moved.state, generated.id, "ritirata");
+    expect(retracted.ok).toBe(true);
+    if (!retracted.ok) return;
+    const back = moveWall(retracted.state, "w-soggiorno-studio", -1);
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    expect(back.state.walls).toHaveLength(9);
+    expect(back.state.walls.some((wall) => wall.id === "w-soggiorno-camera-h-4-12")).toBe(false);
+    expect(back.state.walls.find((wall) => wall.id === "w-soggiorno-studio")?.position).toBe(12);
+    const labels = visibleSpaces(back.state).map((space) => space.label);
+    expect(labels).toContain("Soggiorno");
+    expect(labels).toContain("Camera");
+    expect(labels).not.toContain("Soggiorno + Camera");
+  });
+
+  it("keeps a retracted Soggiorno/Camera wall whose edge still exists after moving studio back", () => {
+    const moved = moveWall(createSampleApartment(), "w-soggiorno-studio", 1);
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    const retracted = setWallState(moved.state, "w-soggiorno-camera", "ritirata");
+    expect(retracted.ok).toBe(true);
+    if (!retracted.ok) return;
+    const back = moveWall(retracted.state, "w-soggiorno-studio", -1);
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    const restored = back.state.walls.find((wall) => wall.id === "w-soggiorno-camera");
+    expect(restored?.state).toBe("ritirata");
+    expect(back.state.walls).toHaveLength(9);
   });
 });
 

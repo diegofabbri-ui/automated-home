@@ -165,6 +165,13 @@ function pickRun(
   return runs.find((run) => run.start < spanEnd && spanStart < run.end) ?? runs[0];
 }
 
+function wallCoversPairRun(
+  wall: Wall,
+  runs: Array<{ start: number; end: number }>,
+): boolean {
+  return runs.some((run) => run.start < wall.spanEnd && wall.spanStart < run.end);
+}
+
 function cloneWall(wall: Wall, spanStart: number, spanEnd: number, id: string): Wall {
   return { ...wall, id, spanStart, spanEnd };
 }
@@ -283,10 +290,8 @@ function normalizeWallTopology(state: ApartmentState): boolean {
   const nextWalls: Wall[] = [];
   for (const wall of state.walls) {
     const runs = pairRuns(state, wall.orientation, wall.position, wall.roomA, wall.roomB);
-    if (runs.length === 0) {
-      if (wall.state === "ritirata") nextWalls.push(wall);
-      continue;
-    }
+    if (runs.length === 0) continue;
+    if (wall.state === "ritirata" && !wallCoversPairRun(wall, runs)) continue;
     const chosen = pickRun(runs, wall.spanStart, wall.spanEnd);
     if (!chosen) continue;
     nextWalls.push(cloneWall(wall, chosen.start, chosen.end, wall.id));
