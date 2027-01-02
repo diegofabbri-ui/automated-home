@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createSampleApartment } from "../src/model/apartment";
 
 describe("createSampleApartment", () => {
-  it("builds the six rooms, eight interior walls, and four scenes", () => {
+  it("builds the six rooms, nine interior walls, and four scenes", () => {
     const state = createSampleApartment();
     expect(state.rooms.map((room) => room.id)).toEqual([
       "ingresso",
@@ -12,7 +12,7 @@ describe("createSampleApartment", () => {
       "cucina",
       "bagno",
     ]);
-    expect(state.walls).toHaveLength(8);
+    expect(state.walls).toHaveLength(9);
     expect(state.cells).toHaveLength(20 * 14);
     expect(state.walls.every((wall) => wall.state === "chiusa" && wall.function === "piena")).toBe(true);
     expect(Object.keys(state.scenes).sort()).toEqual(["giorno", "lavoro", "notte", "ospiti"]);

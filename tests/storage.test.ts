@@ -18,7 +18,7 @@ function memoryStorage(initial?: string) {
 describe("storage", () => {
   it("starts from the sample apartment when nothing is saved", () => {
     const state = loadApartment(memoryStorage());
-    expect(state.walls).toHaveLength(8);
+    expect(state.walls).toHaveLength(9);
     expect(state.message).toBe("");
   });
 

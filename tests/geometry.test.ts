@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createSampleApartment } from "../src/model/apartment";
+import type { ApartmentState } from "../src/model/types";
 import { moveWall, roomAreaM2 } from "../src/rules/geometry";
+
+function cellRoom(state: ApartmentState, x: number, y: number): string {
+  return state.cells[y * 20 + x] ?? "";
+}
 
 describe("moveWall", () => {
   it("moves a closed wall by one cell and updates both room areas", () => {
@@ -13,6 +18,27 @@ describe("moveWall", () => {
     expect(roomAreaM2(result.state, "soggiorno")).toBe(17);
     expect(roomAreaM2(result.state, "studio")).toBe(7);
     expect(start.walls.find((item) => item.id === "w-soggiorno-studio")?.position).toBe(12);
+    for (let y = 0; y < 4; y += 1) {
+      expect(cellRoom(result.state, 12, y)).toBe("soggiorno");
+      expect(cellRoom(result.state, 13, y)).toBe("studio");
+    }
+    for (let y = 0; y < 4; y += 1) {
+      expect(cellRoom(result.state, 12, y)).toBe(wall?.roomA);
+      expect(cellRoom(result.state, 13, y)).toBe(wall?.roomB);
+    }
+  });
+
+  it("extends a meeting wall span when the moved wall leaves a gap", () => {
+    const start = createSampleApartment();
+    const result = moveWall(start, "w-cucina-bagno", 1);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const cucinaSoggiorno = result.state.walls.find((item) => item.id === "w-soggiorno-cucina");
+    const soggiornoBagno = result.state.walls.find((item) => item.id === "w-soggiorno-bagno");
+    expect(cucinaSoggiorno?.spanEnd).toBe(9);
+    expect(soggiornoBagno?.spanStart).toBe(9);
+    expect(cellRoom(result.state, 8, 8)).toBe("cucina");
+    expect(cellRoom(result.state, 8, 7)).toBe("soggiorno");
   });
 
   it("rejects a move that overlaps another wall", () => {

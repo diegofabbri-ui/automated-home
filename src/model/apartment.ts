@@ -43,6 +43,7 @@ function baseWalls(): Wall[] {
     wall("w-ingresso-soggiorno", "verticale", 4, 0, 8, "ingresso", "soggiorno"),
     wall("w-ingresso-cucina", "orizzontale", 8, 0, 4, "ingresso", "cucina"),
     wall("w-soggiorno-cucina", "orizzontale", 8, 4, 8, "soggiorno", "cucina"),
+    wall("w-soggiorno-bagno", "orizzontale", 8, 8, 12, "soggiorno", "bagno"),
     wall("w-soggiorno-studio", "verticale", 12, 0, 4, "soggiorno", "studio"),
     wall("w-soggiorno-camera", "verticale", 12, 4, 8, "soggiorno", "camera"),
     wall("w-studio-camera", "orizzontale", 4, 12, 20, "studio", "camera"),
