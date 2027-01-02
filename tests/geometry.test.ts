@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createSampleApartment } from "../src/model/apartment";
 import type { ApartmentState } from "../src/model/types";
+import { setWallState } from "../src/rules/commands";
 import { moveWall, roomAreaM2 } from "../src/rules/geometry";
 
 function cellRoom(state: ApartmentState, x: number, y: number): string {
@@ -93,4 +94,113 @@ describe("moveWall", () => {
     if (rejected.ok) return;
     expect(rejected.reason).toBe("La parete non può uscire dall'involucro.");
   });
+
+  it("moves ingresso/soggiorno left and back to the original spans", () => {
+    const start = createSampleApartment();
+    const original = wallLayout(start);
+    const left = moveWall(start, "w-ingresso-soggiorno", -1);
+    expect(left.ok).toBe(true);
+    if (!left.ok) return;
+    const back = moveWall(left.state, "w-ingresso-soggiorno", 1);
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    expect(wallLayout(back.state)).toEqual(original);
+  });
+
+  it("moves soggiorno/bagno up and back to the original layout", () => {
+    const start = createSampleApartment();
+    const up = moveWall(start, "w-soggiorno-bagno", -1);
+    expect(up.ok).toBe(true);
+    if (!up.ok) return;
+    const down = moveWall(up.state, "w-soggiorno-bagno", 1);
+    expect(down.ok).toBe(true);
+    if (!down.ok) return;
+    expect(wallLayout(down.state)).toEqual(wallLayout(start));
+    expect(down.state.cells).toEqual(start.cells);
+  });
+
+  it("keeps every wall on its own room pair after moving soggiorno/studio forward", () => {
+    const moved = moveWall(createSampleApartment(), "w-soggiorno-studio", 1);
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    for (const wall of moved.state.walls) {
+      if (wall.state === "ritirata") continue;
+      expect(wallCoversOnlyItsRooms(moved.state, wall)).toBe(true);
+    }
+  });
+
+  it("keeps remaining room edges covered after retracting studio/camera following a studio move", () => {
+    const moved = moveWall(createSampleApartment(), "w-soggiorno-studio", 1);
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    const retracted = setWallState(moved.state, "w-studio-camera", "ritirata");
+    expect(retracted.ok).toBe(true);
+    if (!retracted.ok) return;
+    expect(uncoveredEdgesExceptPair(retracted.state, "studio", "camera")).toEqual([]);
+  });
 });
+
+function wallLayout(state: ApartmentState) {
+  return state.walls
+    .map((wall) => ({
+      id: wall.id,
+      position: wall.position,
+      spanStart: wall.spanStart,
+      spanEnd: wall.spanEnd,
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+function wallCoversOnlyItsRooms(state: ApartmentState, wall: ApartmentState["walls"][number]): boolean {
+  for (let span = wall.spanStart; span < wall.spanEnd; span += 1) {
+    const negative =
+      wall.orientation === "verticale" ? cellRoom(state, wall.position - 1, span) : cellRoom(state, span, wall.position - 1);
+    const positive =
+      wall.orientation === "verticale" ? cellRoom(state, wall.position, span) : cellRoom(state, span, wall.position);
+    if (negative !== wall.roomA || positive !== wall.roomB) return false;
+  }
+  return wall.spanStart < wall.spanEnd;
+}
+
+function uncoveredEdgesExceptPair(state: ApartmentState, roomA: string, roomB: string): string[] {
+  const missing: string[] = [];
+  const pair = new Set([roomA, roomB]);
+  const coveredVertical = (x: number, y: number) =>
+    state.walls.some(
+      (wall) =>
+        wall.state !== "ritirata" &&
+        wall.orientation === "verticale" &&
+        wall.position === x &&
+        y >= wall.spanStart &&
+        y < wall.spanEnd,
+    );
+  const coveredHorizontal = (x: number, y: number) =>
+    state.walls.some(
+      (wall) =>
+        wall.state !== "ritirata" &&
+        wall.orientation === "orizzontale" &&
+        wall.position === y &&
+        x >= wall.spanStart &&
+        x < wall.spanEnd,
+    );
+
+  for (let y = 0; y < 14; y += 1) {
+    for (let x = 0; x < 20; x += 1) {
+      if (x + 1 < 20) {
+        const west = cellRoom(state, x, y);
+        const east = cellRoom(state, x + 1, y);
+        if (west && east && west !== east && !(pair.has(west) && pair.has(east)) && !coveredVertical(x + 1, y)) {
+          missing.push(`v:${x + 1},${y}:${west}|${east}`);
+        }
+      }
+      if (y + 1 < 14) {
+        const north = cellRoom(state, x, y);
+        const south = cellRoom(state, x, y + 1);
+        if (north && south && north !== south && !(pair.has(north) && pair.has(south)) && !coveredHorizontal(x, y + 1)) {
+          missing.push(`h:${x},${y + 1}:${north}|${south}`);
+        }
+      }
+    }
+  }
+  return missing;
+}

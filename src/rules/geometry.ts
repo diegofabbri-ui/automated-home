@@ -103,89 +103,13 @@ function uncoveredInteriorEdges(state: ApartmentState): Array<{ kind: "vertical"
   return missing;
 }
 
-function meetsMovedWallAtCorner(wall: Wall, other: Wall, oldPosition: number): boolean {
-  if (other.orientation === wall.orientation || other.state === "ritirata") return false;
-  if (wall.orientation === "verticale") {
-    if (other.position !== wall.spanStart && other.position !== wall.spanEnd) return false;
-    return (
-      (other.spanStart <= oldPosition && oldPosition < other.spanEnd) ||
-      other.spanEnd === oldPosition ||
-      other.spanStart === oldPosition
-    );
-  }
-  if (other.position !== wall.spanStart && other.position !== wall.spanEnd) return false;
-  return (
-    (other.spanStart <= oldPosition && oldPosition < other.spanEnd) ||
-    other.spanEnd === oldPosition ||
-    other.spanStart === oldPosition
-  );
-}
-
-function adjustMeetingWallSpans(state: ApartmentState, wall: Wall, oldPosition: number, delta: -1 | 1): boolean {
-  let changed = false;
-  for (const other of state.walls) {
-    if (other.id === wall.id || !meetsMovedWallAtCorner(wall, other, oldPosition)) continue;
-    if (wall.orientation === "verticale") {
-      if (delta === 1) {
-        if (other.spanEnd === oldPosition) {
-          other.spanEnd += 1;
-          changed = true;
-        } else if (other.spanStart === oldPosition && other.position === wall.spanStart) {
-          other.spanStart += 1;
-          changed = true;
-        } else if (other.spanStart === oldPosition) {
-          const y = other.position;
-          const north = roomAt(state, oldPosition, y - 1);
-          const south = roomAt(state, oldPosition, y);
-          if (north && south && north !== south) continue;
-          other.spanStart += 1;
-          changed = true;
-        }
-      } else if (other.spanEnd === oldPosition) {
-        other.spanEnd -= 1;
-        changed = true;
-      } else if (other.spanStart === oldPosition) {
-        other.spanStart -= 1;
-        changed = true;
-      }
-    } else if (delta === 1) {
-      if (other.spanEnd === oldPosition) {
-        other.spanEnd += 1;
-        changed = true;
-      } else if (other.spanStart === oldPosition && other.position === wall.spanStart) {
-        other.spanStart += 1;
-        changed = true;
-      } else if (other.spanStart === oldPosition) {
-        const x = other.position;
-        const west = roomAt(state, x - 1, oldPosition);
-        const east = roomAt(state, x, oldPosition);
-        if (west && east && west !== east) continue;
-        other.spanStart += 1;
-        changed = true;
-      }
-    } else if (other.spanEnd === oldPosition) {
-      other.spanEnd -= 1;
-      changed = true;
-    } else if (other.spanStart === oldPosition) {
-      other.spanStart -= 1;
-      changed = true;
-    }
-  }
-  return changed;
-}
-
 function layoutConsistent(state: ApartmentState): boolean {
   if (state.walls.some((wall) => wall.state !== "ritirata" && !wallSpanValid(wall))) return false;
   if (wallsOverlapAtSameLine(state.walls)) return false;
-  return uncoveredInteriorEdges(state).length === 0;
-}
-
-function syncNeighborSpans(state: ApartmentState, wall: Wall, oldPosition: number, delta: -1 | 1): boolean {
-  for (let attempt = 0; attempt < state.walls.length + 2; attempt += 1) {
-    const changed = adjustMeetingWallSpans(state, wall, oldPosition, delta);
-    if (!changed) break;
+  if (state.walls.some((wall) => wall.state !== "ritirata" && !wallSeparatesRooms(state, wall, wall.position))) {
+    return false;
   }
-  return layoutConsistent(state);
+  return uncoveredInteriorEdges(state).every((edge) => edgeAllowedByRetraction(state, edge));
 }
 
 function wallSeparatesRooms(state: ApartmentState, wall: Wall, position: number): boolean {
@@ -197,6 +121,186 @@ function wallSeparatesRooms(state: ApartmentState, wall: Wall, position: number)
     if (neg !== wall.roomA || pos !== wall.roomB) return false;
   }
   return true;
+}
+
+function edgeRooms(
+  state: ApartmentState,
+  orientation: Wall["orientation"],
+  position: number,
+  span: number,
+): { neg: string; pos: string } {
+  if (orientation === "verticale") {
+    return { neg: roomAt(state, position - 1, span), pos: roomAt(state, position, span) };
+  }
+  return { neg: roomAt(state, span, position - 1), pos: roomAt(state, span, position) };
+}
+
+function pairRuns(
+  state: ApartmentState,
+  orientation: Wall["orientation"],
+  position: number,
+  roomA: string,
+  roomB: string,
+): Array<{ start: number; end: number }> {
+  const limit = orientation === "verticale" ? GRID_HEIGHT : GRID_WIDTH;
+  const runs: Array<{ start: number; end: number }> = [];
+  let start = -1;
+  for (let span = 0; span <= limit; span += 1) {
+    const rooms = span < limit ? edgeRooms(state, orientation, position, span) : { neg: "", pos: "" };
+    const match = rooms.neg === roomA && rooms.pos === roomB;
+    if (match && start < 0) start = span;
+    if (!match && start >= 0) {
+      runs.push({ start, end: span });
+      start = -1;
+    }
+  }
+  return runs;
+}
+
+function pickRun(
+  runs: Array<{ start: number; end: number }>,
+  spanStart: number,
+  spanEnd: number,
+): { start: number; end: number } | undefined {
+  return runs.find((run) => run.start < spanEnd && spanStart < run.end) ?? runs[0];
+}
+
+function cloneWall(wall: Wall, spanStart: number, spanEnd: number, id: string): Wall {
+  return { ...wall, id, spanStart, spanEnd };
+}
+
+function pairRetracted(state: ApartmentState, roomA: string, roomB: string): boolean {
+  return state.walls.some(
+    (wall) =>
+      wall.state === "ritirata" &&
+      ((wall.roomA === roomA && wall.roomB === roomB) || (wall.roomA === roomB && wall.roomB === roomA)),
+  );
+}
+
+function edgeAllowedByRetraction(
+  state: ApartmentState,
+  edge: { kind: "vertical" | "horizontal"; x: number; y: number },
+): boolean {
+  if (edge.kind === "vertical") {
+    return pairRetracted(state, roomAt(state, edge.x - 1, edge.y), roomAt(state, edge.x, edge.y));
+  }
+  return pairRetracted(state, roomAt(state, edge.x, edge.y - 1), roomAt(state, edge.x, edge.y));
+}
+
+function mergeCompatibleWalls(walls: Wall[]): Wall[] {
+  const sorted = [...walls].sort((a, b) => {
+    if (a.orientation !== b.orientation) return a.orientation.localeCompare(b.orientation);
+    if (a.position !== b.position) return a.position - b.position;
+    return a.spanStart - b.spanStart;
+  });
+  const merged: Wall[] = [];
+  for (const wall of sorted) {
+    const previous = merged[merged.length - 1];
+    if (
+      previous &&
+      previous.orientation === wall.orientation &&
+      previous.position === wall.position &&
+      previous.spanEnd >= wall.spanStart &&
+      previous.roomA === wall.roomA &&
+      previous.roomB === wall.roomB &&
+      previous.state === wall.state &&
+      previous.function === wall.function
+    ) {
+      previous.spanEnd = Math.max(previous.spanEnd, wall.spanEnd);
+      continue;
+    }
+    merged.push({ ...wall });
+  }
+  return merged;
+}
+
+function coverUncoveredEdges(state: ApartmentState): void {
+  const missing = uncoveredInteriorEdges(state).filter((edge) => !edgeAllowedByRetraction(state, edge));
+  const groups = new Map<string, Array<{ span: number; roomA: string; roomB: string }>>();
+  for (const edge of missing) {
+    const orientation = edge.kind === "vertical" ? "verticale" : "orizzontale";
+    const position = edge.kind === "vertical" ? edge.x : edge.y;
+    const span = edge.kind === "vertical" ? edge.y : edge.x;
+    const rooms =
+      edge.kind === "vertical"
+        ? { roomA: roomAt(state, edge.x - 1, edge.y), roomB: roomAt(state, edge.x, edge.y) }
+        : { roomA: roomAt(state, edge.x, edge.y - 1), roomB: roomAt(state, edge.x, edge.y) };
+    const key = `${orientation}:${position}:${rooms.roomA}:${rooms.roomB}`;
+    const list = groups.get(key) ?? [];
+    list.push({ span, ...rooms });
+    groups.set(key, list);
+  }
+
+  for (const [key, edges] of groups) {
+    const [orientation, positionText, roomA, roomB] = key.split(":");
+    if (orientation !== "verticale" && orientation !== "orizzontale") continue;
+    const position = Number(positionText);
+    const spans = [...new Set(edges.map((edge) => edge.span))].sort((a, b) => a - b);
+    let runStart = spans[0];
+    let previous = spans[0];
+    const runs: Array<{ start: number; end: number }> = [];
+    for (let i = 1; i <= spans.length; i += 1) {
+      const span = spans[i];
+      if (span === previous + 1) {
+        previous = span;
+        continue;
+      }
+      if (runStart !== undefined && previous !== undefined) runs.push({ start: runStart, end: previous + 1 });
+      runStart = span;
+      previous = span;
+    }
+    for (const run of runs) {
+      const neighbor = state.walls.find(
+        (wall) =>
+          wall.state !== "ritirata" &&
+          wall.orientation === orientation &&
+          wall.position === position &&
+          wall.roomA === roomA &&
+          wall.roomB === roomB &&
+          (wall.spanEnd === run.start || wall.spanStart === run.end),
+      );
+      if (neighbor) {
+        neighbor.spanStart = Math.min(neighbor.spanStart, run.start);
+        neighbor.spanEnd = Math.max(neighbor.spanEnd, run.end);
+        continue;
+      }
+      state.walls.push({
+        id: `w-${roomA}-${roomB}-${orientation === "verticale" ? "v" : "h"}-${position}-${run.start}`,
+        orientation,
+        position,
+        spanStart: run.start,
+        spanEnd: run.end,
+        state: "chiusa",
+        function: "piena",
+        roomA,
+        roomB,
+      });
+    }
+  }
+}
+
+function normalizeWallTopology(state: ApartmentState): boolean {
+  const nextWalls: Wall[] = [];
+  for (const wall of state.walls) {
+    const runs = pairRuns(state, wall.orientation, wall.position, wall.roomA, wall.roomB);
+    if (runs.length === 0) {
+      if (wall.state === "ritirata") nextWalls.push(wall);
+      continue;
+    }
+    const chosen = pickRun(runs, wall.spanStart, wall.spanEnd);
+    if (!chosen) continue;
+    nextWalls.push(cloneWall(wall, chosen.start, chosen.end, wall.id));
+    for (const run of runs) {
+      if (run.start === chosen.start && run.end === chosen.end) continue;
+      nextWalls.push(
+        cloneWall(wall, run.start, run.end, `${wall.id}-${run.start}-${run.end}`),
+      );
+    }
+  }
+  state.walls = mergeCompatibleWalls(nextWalls);
+  coverUncoveredEdges(state);
+  state.walls = mergeCompatibleWalls(state.walls);
+  return layoutConsistent(state);
 }
 
 export function moveWall(state: ApartmentState, wallId: string, delta: -1 | 1): RuleResult {
@@ -236,7 +340,7 @@ export function moveWall(state: ApartmentState, wallId: string, delta: -1 | 1): 
     return state.cells[cellIndex(x, y)] === shrinkingRoom;
   });
   if (!ownsStrip) {
-    return { ok: false, state, reason: "La parete non può uscire dall'involucro." };
+    return { ok: false, state, reason: "La parete non può attraversare quella fascia." };
   }
 
   const next = cloneApartment(state);
@@ -253,12 +357,12 @@ export function moveWall(state: ApartmentState, wallId: string, delta: -1 | 1): 
     return { ok: false, state, reason: "Un ambiente scenderebbe sotto 4 m²." };
   }
 
-  if (!syncNeighborSpans(next, nextWall, oldPosition, delta)) {
-    return { ok: false, state, reason: "La parete non può uscire dall'involucro." };
+  if (!normalizeWallTopology(next)) {
+    return { ok: false, state, reason: "Lo spostamento lascerebbe una disposizione non valida." };
   }
-
-  if (!wallSeparatesRooms(next, nextWall, nextPosition)) {
-    return { ok: false, state, reason: "La parete non può uscire dall'involucro." };
+  const movedWall = next.walls.find((item) => item.id === wallId);
+  if (!movedWall || !wallSeparatesRooms(next, movedWall, nextPosition)) {
+    return { ok: false, state, reason: "Lo spostamento lascerebbe una disposizione non valida." };
   }
 
   next.message = "Parete spostata.";

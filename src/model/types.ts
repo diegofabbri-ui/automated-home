@@ -27,11 +27,14 @@ export interface Wall {
 
 export interface WallSnapshot {
   id: string;
+  orientation: Orientation;
   position: number;
   spanStart: number;
   spanEnd: number;
   state: WallState;
   function: WallFunction;
+  roomA: string;
+  roomB: string;
 }
 
 export interface SceneSnapshot {

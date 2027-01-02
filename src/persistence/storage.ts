@@ -18,7 +18,7 @@ function validState(value: unknown): value is ApartmentState {
   if (!SCENE_IDS.includes(value.activeSceneId as SceneId)) return false;
   if (!isRecord(value.scenes)) return false;
   const walls = value.walls;
-  if (walls.length !== 9) return false;
+  if (walls.length === 0) return false;
   for (const wall of walls) {
     if (!isRecord(wall)) return false;
     if (!WALL_STATES.includes(wall.state as WallState)) return false;
@@ -28,7 +28,7 @@ function validState(value: unknown): value is ApartmentState {
   for (const sceneId of SCENE_IDS) {
     const scene = value.scenes[sceneId];
     if (!isRecord(scene) || !Array.isArray(scene.walls) || !Array.isArray(scene.cells)) return false;
-    if (scene.cells.length !== 280 || scene.walls.length !== 9) return false;
+    if (scene.cells.length !== 280 || scene.walls.length === 0) return false;
   }
   return typeof value.message === "string";
 }

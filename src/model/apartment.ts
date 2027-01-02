@@ -75,11 +75,14 @@ function snapshot(walls: Wall[], cells: string[]): SceneSnapshot {
   return {
     walls: walls.map((item) => ({
       id: item.id,
+      orientation: item.orientation,
       position: item.position,
       spanStart: item.spanStart,
       spanEnd: item.spanEnd,
       state: item.state,
       function: item.function,
+      roomA: item.roomA,
+      roomB: item.roomB,
     })),
     cells: [...cells],
   };

@@ -1,16 +1,19 @@
 import { cloneApartment, createSampleApartment } from "../model/apartment";
-import type { ApartmentState, SceneId, SceneSnapshot, WallFunction, WallState } from "../model/types";
+import type { ApartmentState, SceneId, SceneSnapshot, Wall, WallFunction, WallState } from "../model/types";
 import type { RuleResult } from "./geometry";
 
 function snapshotOf(state: ApartmentState): SceneSnapshot {
   return {
     walls: state.walls.map((wall) => ({
       id: wall.id,
+      orientation: wall.orientation,
       position: wall.position,
       spanStart: wall.spanStart,
       spanEnd: wall.spanEnd,
       state: wall.state,
       function: wall.function,
+      roomA: wall.roomA,
+      roomB: wall.roomB,
     })),
     cells: [...state.cells],
   };
@@ -52,15 +55,26 @@ export function applyScene(state: ApartmentState, sceneId: SceneId): RuleResult 
   const next = cloneApartment(state);
   next.cells = [...scene.cells];
   next.activeSceneId = sceneId;
+  const restored: Wall[] = [];
   for (const saved of scene.walls) {
-    const wall = next.walls.find((item) => item.id === saved.id);
-    if (!wall) return { ok: false, state, reason: "Scena non valida." };
-    wall.position = saved.position;
-    wall.spanStart = saved.spanStart;
-    wall.spanEnd = saved.spanEnd;
-    wall.state = saved.state;
-    wall.function = saved.function;
+    const current = next.walls.find((item) => item.id === saved.id);
+    const orientation = saved.orientation ?? current?.orientation;
+    const roomA = saved.roomA ?? current?.roomA;
+    const roomB = saved.roomB ?? current?.roomB;
+    if (!orientation || !roomA || !roomB) return { ok: false, state, reason: "Scena non valida." };
+    restored.push({
+      id: saved.id,
+      orientation,
+      position: saved.position,
+      spanStart: saved.spanStart,
+      spanEnd: saved.spanEnd,
+      state: saved.state,
+      function: saved.function,
+      roomA,
+      roomB,
+    });
   }
+  next.walls = restored;
   next.message = "Scena applicata.";
   return { ok: true, state: next };
 }
